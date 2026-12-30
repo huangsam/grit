@@ -7,11 +7,10 @@
 //! ## Overview
 //!
 //! The status command displays:
+//! - Current branch or detached HEAD header
 //! - Changes staged for commit (index vs HEAD)
 //! - Changes not staged for commit (working directory vs index)
-//! - Untracked files not ignored
-//! - Branch and ahead/behind information
-//! - Files ignored by `.gritignore`
+//! - Untracked files not ignored by `.gritignore`
 //!
 //! ## Command Usage
 //!
@@ -21,20 +20,8 @@
 //!
 //! ## Key Components
 //!
-//! - `status()`: Main function orchestrating status checks
-//! - File state comparison (modified, added, deleted, renamed)
-//! - Index vs HEAD comparison
-//! - Working directory vs index comparison
-//! - Ignore pattern filtering
-//! - Color-coded output for different file states
-//! - Short and long format options
-//! - Efficient scanning of large directories
-//! - Proper handling of renamed and moved files
-//! - Integration with ignore patterns
-//! - Lazy loading of file contents
-//! - Parallel directory traversal
-//! - Caching of expensive operations
-//! - Minimal memory usage for large repos
+//! - `show_status()`: Orchestrates index, HEAD, and working tree comparison
+//! - Ignore pattern filtering via `.gritignore`
 
 use crate::error::GritError;
 use crate::plumbing::checkout::parse_tree_entries;
@@ -101,31 +88,23 @@ use std::path::Path;
 ///   notes.txt
 /// ```
 pub fn show_status(repo_root: &Path) -> Result<(), GritError> {
-    // Read the current index
     let index = read_index(repo_root)?;
-
-    // Load ignore patterns
     let ignore_patterns = load_ignore_patterns(repo_root);
-
-    // Get the HEAD commit tree entries
     let head_tree_entries = get_head_tree_entries(repo_root)?;
 
-    // Create a map from path to hash for HEAD
     let mut head_hashes = HashMap::new();
     for entry in head_tree_entries {
         head_hashes.insert(entry.name, entry.hash);
     }
 
-    // Collect all files in the working directory with their hashes
     let mut working_files = HashMap::new();
     collect_working_files(repo_root, &mut working_files, repo_root)?;
 
-    // Categorize changes
     let mut staged_changes = Vec::new();
     let mut unstaged_changes = Vec::new();
     let mut untracked_files = Vec::new();
 
-    // Check staged changes: compare index with HEAD
+    // Staged changes: index vs HEAD
     for entry in &index.entries {
         let path = &entry.path;
         let head_hash = head_hashes.get(path).cloned();
@@ -140,7 +119,7 @@ pub fn show_status(repo_root: &Path) -> Result<(), GritError> {
         }
     }
 
-    // Check unstaged changes: compare working directory with index
+    // Unstaged changes: working directory vs index
     for entry in &index.entries {
         let path = &entry.path;
 
@@ -149,19 +128,16 @@ pub fn show_status(repo_root: &Path) -> Result<(), GritError> {
                 unstaged_changes.push(format!("modified: {}", path));
             }
         } else {
-            // File exists in index but not in working directory
             unstaged_changes.push(format!("deleted: {}", path));
         }
     }
 
-    // Find untracked files: files in working directory but not in index
     for path in working_files.keys() {
         if !index.entries.iter().any(|e| &e.path == path) {
             untracked_files.push(path.clone());
         }
     }
 
-    // Filter out ignored untracked files
     untracked_files.retain(|path| !is_ignored(Path::new(path), &ignore_patterns));
 
     // Display branch header
@@ -233,24 +209,18 @@ fn get_head_tree_entries(
     let head_commit = get_current_commit(repo_root)?;
 
     if let Some(commit_hash) = head_commit {
-        // Read the commit object
         let commit_obj = read_object(&commit_hash, repo_root)?;
         let commit_content = String::from_utf8_lossy(&commit_obj.content);
 
-        // Extract the tree hash
         let tree_line = commit_content
             .lines()
             .find(|line| line.starts_with("tree "))
             .ok_or(GritError::repo("Invalid commit format"))?;
         let tree_hash = &tree_line[5..];
 
-        // Read the tree object
         let tree_obj = read_object(tree_hash, repo_root)?;
-
-        // Parse the tree entries
         parse_tree_entries(&tree_obj.content)
     } else {
-        // No commits yet
         Ok(Vec::new())
     }
 }
@@ -276,12 +246,9 @@ fn collect_working_files(
         if path.is_dir() {
             collect_working_files(&path, files, repo_root)?;
         } else if path.is_file() {
-            // Read file content and compute hash
             let content = fs::read(&path)?;
 
-            // Compute Git object hash (blob)
-            // Note: Git hashes the header "blob <len>\0" followed by the file contents
-            // to produce the object id — we replicate the same calculation here.
+            // Git hashes the header "blob <len>\0" followed by file contents.
             let header = format!("blob {}\0", content.len());
             let mut hasher = Sha1::new();
             hasher.update(header.as_bytes());
@@ -291,7 +258,6 @@ fn collect_working_files(
             let mut hash_array = [0u8; 20];
             hash_array.copy_from_slice(&hash);
 
-            // Get relative path from repository root
             let relative_path = path
                 .strip_prefix(repo_root)
                 .map_err(|_| GritError::file_outside_repo(path.to_path_buf()))?
@@ -314,10 +280,7 @@ mod tests {
     fn setup_test_repo() -> TempDir {
         let temp_dir = TempDir::new().unwrap();
         let repo_root = temp_dir.path();
-
-        // Initialize repository
         crate::repository::initialize_repo(repo_root).unwrap();
-
         temp_dir
     }
 
@@ -325,8 +288,6 @@ mod tests {
     fn test_status_clean_repo() {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
-
-        // Status should show clean
         show_status(repo_root).unwrap();
     }
 
@@ -334,11 +295,7 @@ mod tests {
     fn test_status_with_untracked_file() {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
-
-        // Create an untracked file
         fs::write(repo_root.join("untracked.txt"), b"content").unwrap();
-
-        // Status should show untracked file
         show_status(repo_root).unwrap();
     }
 
@@ -347,17 +304,13 @@ mod tests {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
 
-        // Create .gritignore
         fs::write(repo_root.join(".gritignore"), "*.tmp\nbuild/\n").unwrap();
-
-        // Create files (some ignored, some not)
         fs::write(repo_root.join("tracked.txt"), b"content").unwrap();
         fs::write(repo_root.join("untracked.txt"), b"content").unwrap();
         fs::write(repo_root.join("ignored.tmp"), b"temp content").unwrap();
         fs::create_dir(repo_root.join("build")).unwrap();
         fs::write(repo_root.join("build/file.txt"), b"build content").unwrap();
 
-        // Status should show only untracked.txt, not the ignored files
         show_status(repo_root).unwrap();
     }
 }

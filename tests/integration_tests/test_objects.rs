@@ -20,10 +20,8 @@ fn test_cat_file_tree() {
 fn test_git_compatibility() {
     let test_dir = setup_integration_test();
 
-    // Initialize grit repository
     run_grit_command(&test_dir, &["init"]).unwrap();
 
-    // Create test files with various content types
     let test_files = vec![
         ("empty.txt", ""),
         ("simple.txt", "Hello World"),
@@ -34,10 +32,8 @@ fn test_git_compatibility() {
     for (filename, content) in test_files {
         fs::write(test_dir.path().join(filename), content).unwrap();
 
-        // Get grit hash
         let grit_hash = run_grit_command(&test_dir, &["hash-object", filename]).unwrap();
 
-        // Get git hash for comparison
         let git_output = Command::new("git")
             .args(["hash-object", filename])
             .current_dir(test_dir.path())
@@ -49,19 +45,16 @@ fn test_git_compatibility() {
             .trim()
             .to_string();
 
-        // Compare hashes
         assert_eq!(
             grit_hash, git_hash,
             "Hash mismatch for file {}: grit={}, git={}",
             filename, grit_hash, git_hash
         );
 
-        // Verify we can read the object back
         let cat_result = run_grit_command(&test_dir, &["cat-file", &grit_hash]);
         assert!(cat_result.is_ok(), "Failed to read object {}", grit_hash);
         let read_content = cat_result.unwrap();
 
-        // Compare content
         assert_eq!(read_content, content);
     }
 

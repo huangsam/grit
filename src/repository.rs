@@ -9,67 +9,28 @@
 //! A Grit repository follows Git's directory structure with a `.grit/` hidden
 //! directory containing all version control metadata. This module manages:
 //! - Repository initialization and setup
-//! - Directory structure validation
-//! - Repository discovery and path resolution
-//! - Core repository operations and utilities
 //!
 //! ## Repository Structure
 //!
 //! ```text
 //! .grit/
 //! ├── HEAD          # Current branch/commit reference
-//! ├── refs/         # Branch and tag references
-//! │   ├── heads/    # Local branches
-//! │   └── tags/     # Tags
+//! ├── refs/         # References
+//! │   └── heads/    # Local branches
 //! ├── objects/      # Object database (blobs, trees, commits)
 //! └── index         # Staging area (binary format)
 //! ```
 //!
-//! ## Features
+//! ## Components
 //!
 //! - `Repository`: Core struct representing a repository instance
-//! - `initialize_repo()`: Creates new repository structure
-//! - `find_repo_root()`: Discovers repository root from any subdirectory
-//! - Repository validation and path utilities
-//! - Automatic repository discovery (`.grit` directory search)
-//! - Safe initialization with conflict detection
-//! - Cross-platform path handling
-//! - Integration with all Grit operations
-//! - Validates repository integrity before operations
-//! - Prevents accidental initialization in existing repos
-//! - Handles concurrent access safely
+//! - `initialize_repo()`: Creates a new `.grit/` repository structure
 
 use crate::error::GritError;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Core structure representing a Grit repository and its configuration.
-///
-/// A Repository instance encapsulates the root directory of a Grit repository
-/// and provides access to all repository operations. It serves as the main
-/// entry point for interacting with a Grit repository's objects, index, and refs.
-///
-/// # Fields
-///
-/// * `root` - The absolute path to the repository root directory (containing `.grit/`)
-///
-/// # Repository Structure
-///
-/// A Grit repository has the following directory structure:
-/// ```text
-/// .grit/
-/// ├── objects/     # Stored Git objects (blobs, trees, commits)
-/// ├── refs/        # References (branches, tags)
-/// │   └── heads/   # Branch references
-/// ├── index        # Binary staging area file
-/// └── HEAD         # Reference to current branch/commit
-/// ```
-///
-/// # Usage
-///
-/// Repository instances are created for specific directories and provide
-/// the context needed for all Git operations like reading objects, updating
-/// the index, and creating commits.
+/// A Grit repository rooted at a directory containing `.grit/`.
 #[derive(Debug, Clone)]
 pub struct Repository {
     /// Root filesystem path of the repository working tree.
@@ -126,18 +87,15 @@ impl Repository {
 pub fn initialize_repo(repo_root: &Path) -> Result<(), GritError> {
     let grit_dir = repo_root.join(".grit");
 
-    // Check if repository already exists
     if grit_dir.exists() {
         return Err(GritError::repo("Grit repository already exists"));
     }
 
-    // Create the basic directory structure
     fs::create_dir(&grit_dir)?;
     fs::create_dir(grit_dir.join("objects"))?;
     fs::create_dir(grit_dir.join("refs"))?;
     fs::create_dir(grit_dir.join("refs").join("heads"))?;
 
-    // Create HEAD file pointing to refs/heads/main
     fs::write(grit_dir.join("HEAD"), "ref: refs/heads/main\n")?;
 
     Ok(())
@@ -157,11 +115,9 @@ mod tests {
     fn test_initialize_repo_success() {
         let test_dir = setup_test_dir();
 
-        // Initialize repository
         let result = initialize_repo(test_dir.path());
         assert!(result.is_ok());
 
-        // Check that directories were created
         assert!(test_dir.path().join(".grit").exists());
         assert!(test_dir.path().join(".grit").join("objects").exists());
         assert!(test_dir.path().join(".grit").join("refs").exists());
@@ -174,7 +130,6 @@ mod tests {
                 .exists()
         );
 
-        // Check HEAD file content
         let head_content = fs::read_to_string(test_dir.path().join(".grit").join("HEAD")).unwrap();
         assert_eq!(head_content, "ref: refs/heads/main\n");
     }
@@ -183,11 +138,9 @@ mod tests {
     fn test_initialize_repo_already_exists() {
         let test_dir = setup_test_dir();
 
-        // Initialize repository first time
         let result1 = initialize_repo(test_dir.path());
         assert!(result1.is_ok());
 
-        // Try to initialize again - should fail
         let result2 = initialize_repo(test_dir.path());
         assert!(result2.is_err());
 

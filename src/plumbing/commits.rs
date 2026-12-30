@@ -8,21 +8,18 @@
 //!
 //! Commits contain metadata about changes (author, message, timestamp) and point to a tree
 //! object representing the repository state. This module provides:
-//! - Creating new commits from the current index state
-//! - Managing references (branches, HEAD, tags)
-//! - Reading commit history and metadata
-//! - Reference validation and resolution
+//! - Creating new commits from a tree object hash
+//! - Managing references (branches and HEAD)
+//! - Reading commit history
+//! - Reference name validation
 //!
-//! ## Features
+//! ## Components
 //!
 //! - `create_commit()`: Creates a new commit object
 //! - `update_ref()`: Updates branch or HEAD references
+//! - `get_current_commit()`: Resolves the commit hash pointed to by HEAD
 //! - `show_commit_log()`: Displays commit history
-//! - Reference parsing and validation functions
-//! - Support for commit messages and author information
-//! - Parent commit tracking for history
-//! - Reference locking for concurrent access safety
-//! - Timestamp handling with system time
+//! - `validate_ref_name()`: Validates reference names against basic Git rules
 //!
 //! ## Usage
 //!
@@ -60,18 +57,16 @@ pub fn create_commit(
     message: &str,
     repo_root: &Path,
 ) -> Result<String, GritError> {
-    // Get current timestamp
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| GritError::repo("System time before Unix epoch"))?;
     let timestamp = now.as_secs();
-    let timezone = "+0000"; // UTC
+    let timezone = "+0000";
 
-    // Default author/committer info (in a real implementation, this would come from config)
+    // Default author/committer info (not read from config)
     let author = format!("Grit User <grit@example.com> {} {}", timestamp, timezone);
     let committer = author.clone();
 
-    // Build commit content
     let mut commit_content = format!("tree {}\n", tree_hash);
 
     if let Some(parent) = parent_hash {
@@ -82,7 +77,6 @@ pub fn create_commit(
     commit_content.push_str(&format!("committer {}\n", committer));
     commit_content.push_str(&format!("\n{}\n", message));
 
-    // Store the commit object
     let hash = store_object(commit_content.as_bytes(), ObjectType::Commit, repo_root)?;
 
     Ok(hash)
@@ -299,10 +293,7 @@ mod tests {
 
     fn setup_test_repo() -> TempDir {
         let temp_dir = TempDir::new().unwrap();
-
-        // Initialize repository
         initialize_repo(temp_dir.path()).unwrap();
-
         temp_dir
     }
 

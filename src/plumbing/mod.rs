@@ -19,7 +19,7 @@
 //! - [checkout]: Working directory restoration from snapshots
 //! - [index]: Git index (staging area) implementation
 //! - [ignores]: Ignore pattern processing for `.gritignore`
-//! - [diff]: Core diff algorithm using Myers for file comparison
+//! - [diff]: Positional line-by-line file and tree comparison
 //!
 //! These modules work together to provide object database management, repository
 //! state tracking, history and branching support, and file system operations.

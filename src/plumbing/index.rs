@@ -1,39 +1,23 @@
 //! # Git Index (Staging Area) Implementation Module
 //!
 //! The Git index, also known as the staging area, is a binary file that tracks the state
-//! of files that have been staged for the next commit. This module provides a complete
-//! implementation of Git's index format for reading, writing, and manipulating index files.
+//! of files that have been staged for the next commit. This module implements reading,
+//! writing, and manipulating Git DIRC v2 index entries.
 //!
 //! ## Index Format Overview
 //!
-//! The Git index has the following structure:
-//! - Header: "DIRC" signature, version (2 or 3), entry count
-//! - Entries: Sorted array of index entries with file metadata
-//! - Extensions: Optional extensions for additional data
-//! - Trailer: SHA-1 hash of the entire index content
+//! The binary index file currently handled by this module has:
+//! - Header: "DIRC" signature, version (2), entry count
+//! - Entries: Sorted array of index entries with file metadata, padded to 8-byte alignment
 //!
-//! ## Index Entry Structure
+//! Extensions and the trailing SHA-1 checksum are not yet read, written, or verified.
 //!
-//! Each entry contains:
-//! - Timestamps (ctime, mtime) with nanosecond precision
-//! - Device/inode numbers for hard link detection
-//! - File mode (permissions)
-//! - User/group IDs
-//! - File size
-//! - SHA-1 hash of the staged content
-//! - Flags (stage, name length, etc.)
-//! - Null-terminated path name
-//!
-//! ## Features
+//! ## Components
 //!
 //! - `Index`: Main structure representing the index file
 //! - `IndexEntry`: Individual file entry with metadata
-//! - Index reading/writing functions with full format compatibility
-//! - Entry manipulation (add, remove, update) operations
-//! - Full compatibility with Git index format versions 2 and 3
-//! - Efficient binary serialization and deserialization
-//! - Support for file permissions, timestamps, and extended attributes
-//! - Integrity checking with SHA-1 validation
+//! - `create_index_entry()`: Builds an entry from filesystem metadata and a blob hash
+//! - `read_index()` / `write_index()`: Binary DIRC v2 serialization and deserialization
 //!
 //! ## Usage
 //!
@@ -57,26 +41,8 @@ const INDEX_VERSION: u32 = 2;
 
 /// Represents a single entry in the Git index (staging area).
 ///
-/// An index entry contains all the metadata about a file that has been staged for commit.
-/// This includes timestamps, file attributes, permissions, and the content hash.
-/// The index entry format is compatible with Git's binary index format.
-///
-/// # Fields
-///
-/// * `ctime_sec` / `ctime_nsec` - File creation time with nanosecond precision
-/// * `mtime_sec` / `mtime_nsec` - File modification time with nanosecond precision
-/// * `dev` / `ino` - Device and inode numbers for hard link detection
-/// * `mode` - File permissions/mode (Unix-style)
-/// * `uid` / `gid` - User and group IDs (Unix-specific)
-/// * `size` - File size in bytes
-/// * `hash` - SHA-1 hash of the staged file content
-/// * `flags` - Git index flags (staging state, name length, etc.)
-/// * `path` - Relative path from repository root
-///
-/// # Git Compatibility
-///
-/// This structure exactly matches Git's index entry format, ensuring full compatibility
-/// with Git repositories and tools. The binary serialization follows Git's specification.
+/// Contains file metadata (timestamps, device/inode, mode, uid/gid, size),
+/// content SHA-1 hash, flags, and repository-relative path.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IndexEntry {
     /// Creation time (seconds since Unix epoch)
@@ -109,30 +75,12 @@ pub struct IndexEntry {
 
 /// Main structure representing the Git index (staging area).
 ///
-/// The index is a binary file that tracks the state of files staged for the next commit.
-/// It contains a sorted collection of index entries representing all staged files.
-/// The index serves as the bridge between the working directory and Git commits.
-///
-/// # Fields
-///
-/// * `entries` - Vector of `IndexEntry` objects, sorted by file path
-/// * `version` - Index format version (currently 2, compatible with Git)
-///
-/// # Operations
-///
-/// The index supports common operations like adding files, removing files, and updating
-/// existing entries. All modifications maintain the sorted order for efficient lookups.
-/// The index is persisted to disk in Git's binary format for compatibility.
-///
-/// # Git Compatibility
-///
-/// This implementation is fully compatible with Git's index format, allowing Grit
-/// repositories to be read by Git and vice versa.
+/// Holds staged [`IndexEntry`] values sorted by path along with the DIRC format version.
 #[derive(Debug, Clone)]
 pub struct Index {
     /// Index entries sorted by path
     pub entries: Vec<IndexEntry>,
-    /// Index version (2 or 3)
+    /// Index version (currently written as 2)
     pub version: u32,
 }
 
@@ -202,9 +150,7 @@ impl Index {
     /// index.add_entry(entry);
     /// ```
     pub fn add_entry(&mut self, entry: IndexEntry) {
-        // Remove existing entry with same path if it exists
         self.entries.retain(|e| e.path != entry.path);
-        // Insert in sorted order
         let pos = self.entries.partition_point(|e| e.path < entry.path);
         self.entries.insert(pos, entry);
     }
@@ -317,36 +263,22 @@ pub fn create_index_entry(
     })
 }
 
-/// Read the Git index from disk
+/// Read the Git index from disk.
 ///
-/// Parses the binary Git index file and returns an Index structure containing
-/// all staged files. If no index file exists, returns an empty index.
+/// Parses the binary `.grit/index` file and returns an [`Index`] containing all
+/// staged entries. If no index file exists, returns an empty index.
 ///
-/// The index file follows Git's binary format with header, entries, extensions,
-/// and SHA-1 trailer for integrity verification.
+/// Currently reads the header ("DIRC" signature, version, entry count) and entries.
+/// Optional extensions and the trailing SHA-1 checksum are not yet read or verified.
 ///
 /// # Arguments
 ///
 /// * `repo_root` - The root directory of the Git repository
 ///
-/// # Returns
-///
-/// Returns `Ok(Index)` containing all staged files and their metadata.
-///
 /// # Errors
 ///
-/// Returns `GritError` if:
-/// - Index file cannot be opened or read
-/// - Index format is invalid (wrong signature, version, or corruption)
-/// - Index entries cannot be parsed
-///
-/// # Index Format
-///
-/// The function reads:
-/// - Header: 4-byte "DIRC" signature, 4-byte version, 4-byte entry count
-/// - Entries: Array of IndexEntry structures, sorted by path
-/// - Extensions: Optional extensions (currently skipped)
-/// - Trailer: SHA-1 hash for integrity (currently not verified)
+/// Returns `GritError` if the index file cannot be read, has an invalid signature,
+/// or contains malformed entries.
 ///
 /// # Examples
 ///
@@ -395,35 +327,20 @@ pub fn read_index(repo_root: &Path) -> Result<Index, GritError> {
     Ok(Index { entries, version })
 }
 
-/// Write the Git index to disk
+/// Write the Git index to disk.
 ///
-/// Serializes the Index structure to Git's binary index format and writes it
-/// to the .grit/index file. The index contains all staged files with their metadata.
-///
-/// The written index follows Git's format with proper sorting, padding, and integrity hash.
+/// Serializes the [`Index`] header ("DIRC" signature, version, entry count) and
+/// entries to `.grit/index` with 8-byte entry padding. Optional extensions and
+/// the trailing SHA-1 checksum are not yet written.
 ///
 /// # Arguments
 ///
 /// * `index` - The Index structure containing staged files to write
 /// * `repo_root` - The root directory of the Git repository
 ///
-/// # Returns
-///
-/// Returns `Ok(())` if the index was successfully written.
-///
 /// # Errors
 ///
-/// Returns `GritError` if:
-/// - Index file cannot be created or written
-/// - Index entries cannot be serialized
-///
-/// # Index Format
-///
-/// The function writes:
-/// - Header: "DIRC" signature, version 2, entry count
-/// - Entries: IndexEntry structures sorted by path with proper padding
-/// - Extensions: None (basic implementation)
-/// - Trailer: SHA-1 hash of all preceding content for integrity
+/// Returns `GritError` if the index file cannot be created or written.
 ///
 /// # Examples
 ///
@@ -755,10 +672,8 @@ mod tests {
         let temp_dir = tempfile::tempdir().unwrap();
         let repo_root = temp_dir.path();
 
-        // Create .grit directory
         fs::create_dir(repo_root.join(".grit")).unwrap();
 
-        // Create an index with some entries
         let mut index = Index::new();
         let hash1 = [1u8; 20];
         let hash2 = [2u8; 20];
@@ -798,10 +713,7 @@ mod tests {
         index.add_entry(entry1.clone());
         index.add_entry(entry2.clone());
 
-        // Write the index
         write_index(&index, repo_root).unwrap();
-
-        // Read it back
         let read_index = read_index(repo_root).unwrap();
 
         assert_eq!(read_index.entries.len(), 2);

@@ -21,18 +21,9 @@
 //!
 //! ## Key Components
 //!
-//! - `reset()`: Main function handling reset logic
-//! - Mode-specific reset implementations
-//! - HEAD and index updating
-//! - Working directory restoration
-//! - Safety checks and confirmations
-//! - Support for all three reset modes
-//! - Commit hash resolution (HEAD~n, branch names)
-//! - Preservation of uncommitted changes in soft/mixed modes
-//! - Integration with checkout for working directory updates
-//! - Validation of target commits
-//! - Warning for destructive operations
-//! - Backup recommendations for hard resets
+//! - `reset()`: Moves HEAD and updates index/working tree according to `ResetMode`
+//! - `reset_paths()`: Resets index entries for specific paths to match a commit
+//! - Integration with `checkout::restore_snapshot` for `--hard` resets
 
 use crate::error::GritError;
 use crate::plumbing::checkout::restore_snapshot;
@@ -107,20 +98,17 @@ pub enum ResetMode {
 /// reset("def456...", ResetMode::Hard, repo_root).unwrap();
 /// ```
 pub fn reset(commit_hash: &str, mode: ResetMode, repo_root: &Path) -> Result<(), GritError> {
-    // 1. Validate commit exists
     let object = read_object(commit_hash, repo_root)?;
     if object.obj_type != ObjectType::Commit {
         return Err(GritError::not_a_commit(commit_hash));
     }
 
-    // Read old index for hard reset cleanup
     let old_index = if let ResetMode::Hard = mode {
         Some(crate::plumbing::index::read_index(repo_root)?)
     } else {
         None
     };
 
-    // 2. Update HEAD
     let head_path = repo_root.join(".grit").join("HEAD");
     let head_content = fs::read_to_string(&head_path)?;
     let ref_name = if let Some(ref_name) = head_content.strip_prefix("ref: ") {
@@ -135,7 +123,6 @@ pub fn reset(commit_hash: &str, mode: ResetMode, repo_root: &Path) -> Result<(),
         return Ok(());
     }
 
-    // 3. Update Index (Mixed and Hard)
     let commit_content = String::from_utf8_lossy(&object.content);
     let tree_hash = extract_tree_hash(&commit_content)?;
 
@@ -146,14 +133,10 @@ pub fn reset(commit_hash: &str, mode: ResetMode, repo_root: &Path) -> Result<(),
         return Ok(());
     }
 
-    // 4. Update Working Directory (Hard)
     if let ResetMode::Hard = mode {
-        // Delete files that are in old index but not in new index
         if let Some(old) = old_index {
             for entry in &old.entries {
-                // Check if path exists in new index
                 if !new_index.entries.iter().any(|e| e.path == entry.path) {
-                    // Delete file
                     let path = repo_root.join(&entry.path);
                     if path.exists() {
                         fs::remove_file(path)?;
@@ -202,7 +185,6 @@ pub fn reset(commit_hash: &str, mode: ResetMode, repo_root: &Path) -> Result<(),
 /// reset_paths("abc123...", &["src/main.rs".to_string(), "Cargo.toml".to_string()], repo_root).unwrap();
 /// ```
 pub fn reset_paths(commit_hash: &str, paths: &[String], repo_root: &Path) -> Result<(), GritError> {
-    // 1. Get tree from commit
     let object = read_object(commit_hash, repo_root)?;
     if object.obj_type != ObjectType::Commit {
         return Err(GritError::not_a_commit(commit_hash));
@@ -210,17 +192,12 @@ pub fn reset_paths(commit_hash: &str, paths: &[String], repo_root: &Path) -> Res
     let commit_content = String::from_utf8_lossy(&object.content);
     let tree_hash = extract_tree_hash(&commit_content)?;
 
-    // 2. Read current index
     let mut index = crate::plumbing::index::read_index(repo_root)?;
-
-    // 3. Build index from tree to get target state
     let tree_index = build_index_from_tree(&tree_hash, repo_root)?;
 
     for path in paths {
-        // 1. Remove all entries in `index` matching `path`
         index.entries.retain(|e| !matches_path(&e.path, path));
 
-        // 2. Add all entries from `tree_index` matching `path`
         for entry in &tree_index.entries {
             if matches_path(&entry.path, path) {
                 index.add_entry(entry.clone());

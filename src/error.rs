@@ -56,32 +56,32 @@ pub enum RepoError {
 }
 
 impl GritError {
-    /// Create a general repository error with a message
+    /// Create a general repository error with a message.
     pub fn repo<S: Into<String>>(msg: S) -> Self {
         GritError::RepositoryError(RepoError::General(msg.into()))
     }
 
-    /// No commits error convenience constructor
+    /// Create a [`RepoError::NoCommits`] error.
     pub fn no_commits() -> Self {
         GritError::RepositoryError(RepoError::NoCommits)
     }
 
-    /// Not-a-commit convenience constructor
+    /// Create a [`RepoError::NotACommit`] error.
     pub fn not_a_commit<S: Into<String>>(hash: S) -> Self {
         GritError::RepositoryError(RepoError::NotACommit(hash.into()))
     }
 
-    /// File outside repository convenience constructor
+    /// Create a [`RepoError::FileOutsideRepo`] error.
     pub fn file_outside_repo<P: Into<std::path::PathBuf>>(path: P) -> Self {
         GritError::RepositoryError(RepoError::FileOutsideRepo(path.into()))
     }
 
-    /// Invalid index convenience constructor
+    /// Create a [`RepoError::InvalidIndex`] error.
     pub fn invalid_index<S: Into<String>>(msg: S) -> Self {
         GritError::RepositoryError(RepoError::InvalidIndex(msg.into()))
     }
 
-    /// Invalid reference name convenience constructor
+    /// Create a [`RepoError::InvalidRefName`] error.
     pub fn invalid_ref_name<S: Into<String>>(msg: S) -> Self {
         GritError::RepositoryError(RepoError::InvalidRefName(msg.into()))
     }
@@ -120,24 +120,18 @@ impl std::error::Error for GritError {
     }
 }
 
-/// Automatic conversion from std::io::Error to GritError.
-/// This allows using the '?' operator with I/O operations throughout the codebase.
 impl From<std::io::Error> for GritError {
     fn from(err: std::io::Error) -> Self {
         GritError::Io(err)
     }
 }
 
-/// Automatic conversion from hex::FromHexError to GritError.
-/// This allows using the '?' operator with hex decoding operations.
 impl From<hex::FromHexError> for GritError {
     fn from(err: hex::FromHexError) -> Self {
         GritError::HexDecode(err)
     }
 }
 
-/// Automatic conversion from std::time::SystemTimeError to GritError.
-/// This allows using the '?' operator with time operations.
 impl From<std::time::SystemTimeError> for GritError {
     fn from(err: std::time::SystemTimeError) -> Self {
         GritError::TimeError(err)
@@ -180,12 +174,10 @@ mod tests {
 
     #[test]
     fn test_sources_for_wrapped_errors() {
-        // IO source should be exposed
         let io_err = IoError::other("boom");
         let g = GritError::from(io_err);
         assert!(g.source().is_some());
 
-        // Hex decode source should be exposed via a decode attempt
         let hex_err = hex::decode("zzz").unwrap_err();
         let ghex = GritError::from(hex_err);
         assert!(ghex.source().is_some());

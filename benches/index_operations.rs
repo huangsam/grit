@@ -44,7 +44,6 @@ fn make_index(count: usize) -> Index {
 }
 
 fn bench_write_index_small(c: &mut Criterion) {
-    // Benchmark writing small index (10 entries) to binary DIRC format
     let test_dir = setup_test_repo();
     let index = make_index(10);
 
@@ -56,7 +55,6 @@ fn bench_write_index_small(c: &mut Criterion) {
 }
 
 fn bench_write_index_medium(c: &mut Criterion) {
-    // Benchmark writing medium index (200 entries) to binary DIRC format
     let test_dir = setup_test_repo();
     let index = make_index(200);
 
@@ -68,7 +66,6 @@ fn bench_write_index_medium(c: &mut Criterion) {
 }
 
 fn bench_write_index_large(c: &mut Criterion) {
-    // Benchmark writing large index (1000 entries) to binary DIRC format
     let test_dir = setup_test_repo();
     let index = make_index(1000);
 
@@ -80,7 +77,6 @@ fn bench_write_index_large(c: &mut Criterion) {
 }
 
 fn bench_read_index_small(c: &mut Criterion) {
-    // Benchmark reading small binary index (10 entries) with checksum validation
     let test_dir = setup_test_repo();
     let index = make_index(10);
     write_index(&index, test_dir.path()).unwrap();
@@ -94,7 +90,6 @@ fn bench_read_index_small(c: &mut Criterion) {
 }
 
 fn bench_read_index_medium(c: &mut Criterion) {
-    // Benchmark reading medium binary index (200 entries) with checksum validation
     let test_dir = setup_test_repo();
     let index = make_index(200);
     write_index(&index, test_dir.path()).unwrap();
@@ -108,7 +103,6 @@ fn bench_read_index_medium(c: &mut Criterion) {
 }
 
 fn bench_read_index_large(c: &mut Criterion) {
-    // Benchmark reading large binary index (1000 entries) with checksum validation
     let test_dir = setup_test_repo();
     let index = make_index(1000);
     write_index(&index, test_dir.path()).unwrap();
@@ -122,7 +116,6 @@ fn bench_read_index_large(c: &mut Criterion) {
 }
 
 fn bench_create_index_entry(c: &mut Criterion) {
-    // Benchmark index entry construction from filesystem metadata
     let test_dir = setup_test_repo();
     let file_path = test_dir.path().join("bench_sample.txt");
     fs::write(&file_path, "sample content for stat benchmarking").unwrap();
@@ -142,7 +135,6 @@ fn bench_create_index_entry(c: &mut Criterion) {
 }
 
 fn bench_index_add_entry(c: &mut Criterion) {
-    // Benchmark sorted entry insertion into existing 500-entry index
     let base_index = make_index(500);
     let new_entry = make_sample_entry(255);
 

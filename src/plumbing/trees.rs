@@ -9,18 +9,13 @@
 //! Tree objects store information about the contents of a directory, including filenames,
 //! permissions, and references to blobs or subtrees. This module provides functionality to:
 //! - Create tree objects from the current index state
-//! - Parse tree object data into structured entries
-//! - Build directory hierarchies from tree structures
-//! - Support parallel processing for large directory trees
+//! - Build in-memory indexes from tree objects
 //!
-//! ## Features
+//! ## Components
 //!
 //! - `TreeEntry`: Represents a single entry in a tree (file or subdirectory)
-//! - `make_snapshot()`: Creates a tree from a directory path
-//! - Tree serialization and deserialization functions
-//! - Integration with the index for staging area snapshots
-//! - Efficient sorting and deduplication of entries
-//! - Buffered I/O for large tree operations
+//! - `write_tree_from_index()`: Creates tree objects recursively from an [`Index`]
+//! - `build_index_from_tree()`: Reconstructs an [`Index`] from a tree object hash
 //!
 //! ## Usage
 //!
@@ -124,27 +119,20 @@ fn build_tree_recursive(
     let mut tree_entries = Vec::new();
     let mut i = 0;
 
-    // Iterate through entries at the current directory level
     while i < entries.len() {
         let entry = &entries[i];
         let path = &entry.path;
-
-        // Extract the path components relative to current directory level
         let relative_path = &path[prefix_len..];
 
         if let Some(slash_pos) = relative_path.find('/') {
-            // This entry (and possibly others) belongs to a subdirectory
             let dir_name = &relative_path[..slash_pos];
             let full_dir_prefix = format!("{}{}/", &path[..prefix_len], dir_name);
 
-            // Count how many entries belong to this subdirectory by finding the
-            // last entry that starts with the directory prefix
             let mut j = i + 1;
             while j < entries.len() && entries[j].path.starts_with(&full_dir_prefix) {
                 j += 1;
             }
 
-            // Recursively create a tree for all entries in this subdirectory
             let subtree_hash_hex =
                 build_tree_recursive(&entries[i..j], full_dir_prefix.len(), repo_root)?;
             let subtree_hash = hex::decode(&subtree_hash_hex)
@@ -154,17 +142,14 @@ fn build_tree_recursive(
                 .try_into()
                 .map_err(|_| GritError::CorruptObject("Invalid hash length".to_string()))?;
 
-            // Add this subdirectory as a tree entry (mode 40000 = directory)
             tree_entries.push(TreeEntry {
                 mode: "40000".to_string(),
                 name: dir_name.to_string(),
                 hash: subtree_hash,
             });
 
-            // Skip all entries we just processed
             i = j;
         } else {
-            // This entry is a file at the current directory level (no '/'' in relative path)
             tree_entries.push(TreeEntry {
                 mode: format!("{:o}", entry.mode),
                 name: relative_path.to_string(),
@@ -322,10 +307,7 @@ mod tests {
 
     fn setup_test_repo() -> TempDir {
         let temp_dir = TempDir::new().unwrap();
-
-        // Initialize repository
         initialize_repo(temp_dir.path()).unwrap();
-
         temp_dir
     }
 
@@ -380,21 +362,15 @@ mod tests {
     fn test_make_snapshot_single_file() {
         let test_dir = setup_test_repo();
 
-        // Create a test file
         fs::write(test_dir.path().join("test.txt"), "Hello, World!").unwrap();
-
-        // Create snapshot
         let tree_hash = create_tree_for_testing(test_dir.path(), test_dir.path()).unwrap();
 
-        // Verify hash is 40 characters
         assert_eq!(tree_hash.len(), 40);
         assert!(tree_hash.chars().all(|c| c.is_ascii_hexdigit()));
 
-        // Read back the tree object
         let tree_object = read_object(&tree_hash, test_dir.path()).unwrap();
         assert_eq!(tree_object.obj_type, ObjectType::Tree);
 
-        // Tree content should contain file entry
         let content = String::from_utf8_lossy(&tree_object.content);
         assert!(content.contains("100644 test.txt"));
     }

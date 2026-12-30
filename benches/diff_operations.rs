@@ -47,7 +47,6 @@ fn generate_lines(count: usize, prefix: &str) -> String {
 }
 
 fn bench_get_file_deltas_small(c: &mut Criterion) {
-    // Benchmark diffing small files (~20 lines) with a few edits
     let content_a = generate_lines(20, "base");
     let mut content_b = generate_lines(20, "base");
     content_b = content_b.replace("base line 5:", "modified line 5:");
@@ -67,7 +66,6 @@ fn bench_get_file_deltas_small(c: &mut Criterion) {
 }
 
 fn bench_get_file_deltas_medium(c: &mut Criterion) {
-    // Benchmark diffing medium files (~1000 lines) with sparse edits
     let content_a = generate_lines(1000, "base");
     let mut content_b = generate_lines(1000, "base");
     for i in (0..1000).step_by(20) {
@@ -88,7 +86,6 @@ fn bench_get_file_deltas_medium(c: &mut Criterion) {
 }
 
 fn bench_get_file_deltas_large(c: &mut Criterion) {
-    // Benchmark diffing large files (~5000 lines) with scattered modifications
     let content_a = generate_lines(5000, "base");
     let mut content_b = generate_lines(5000, "base");
     for i in (0..5000).step_by(50) {
@@ -109,7 +106,6 @@ fn bench_get_file_deltas_large(c: &mut Criterion) {
 }
 
 fn bench_get_file_deltas_disjoint(c: &mut Criterion) {
-    // Benchmark diffing completely disjoint files (all lines differing)
     let content_a = generate_lines(500, "file_a");
     let content_b = generate_lines(500, "file_b");
     let path = Path::new("file.txt");
@@ -127,7 +123,6 @@ fn bench_get_file_deltas_disjoint(c: &mut Criterion) {
 }
 
 fn bench_compare_trees_flat(c: &mut Criterion) {
-    // Benchmark tree comparison on flat trees with additions, modifications, and deletions
     let test_dir = setup_test_repo();
     let repo = Repository::new(test_dir.path());
 
@@ -178,7 +173,6 @@ fn bench_compare_trees_flat(c: &mut Criterion) {
 }
 
 fn bench_compare_trees_nested(c: &mut Criterion) {
-    // Benchmark tree comparison across multi-level nested directories
     let test_dir = setup_test_repo();
     let repo = Repository::new(test_dir.path());
 
@@ -226,7 +220,6 @@ fn bench_compare_trees_nested(c: &mut Criterion) {
 }
 
 fn bench_compare_trees_identical(c: &mut Criterion) {
-    // Benchmark fast-path comparison of identical trees
     let test_dir = setup_test_repo();
     let repo = Repository::new(test_dir.path());
 

@@ -29,7 +29,7 @@ fn extract_tree_hash(commit_content: &str) -> Result<String, GritError> {
         .ok_or_else(|| GritError::CorruptObject("Commit missing tree hash".to_string()))
 }
 
-/// Switched working directory and index to match a given commit.
+/// Switches working directory and index to match a given commit.
 fn switch_to_commit(commit_hash: &str, repo_root: &Path) -> Result<(), GritError> {
     let object = read_object(commit_hash, repo_root)?;
     if object.obj_type != ObjectType::Commit {

@@ -5,12 +5,10 @@ use std::fs;
 fn test_commit_with_parent() {
     let test_dir = setup_integration_test();
 
-    // Initialize and create first commit
     run_grit_command(&test_dir, &["init"]).unwrap();
     fs::write(test_dir.path().join("file1.txt"), "Content 1").unwrap();
     run_grit_command(&test_dir, &["commit", "--message", "First commit"]).unwrap();
 
-    // Create second commit
     fs::write(test_dir.path().join("file2.txt"), "Content 2").unwrap();
     let commit_result = run_grit_command(&test_dir, &["commit", "--message", "Second commit"]);
     assert!(
@@ -37,7 +35,6 @@ fn test_commit_with_parent() {
 fn test_log_command() {
     let test_dir = setup_integration_test();
 
-    // Initialize and create commits
     run_grit_command(&test_dir, &["init"]).unwrap();
     fs::write(test_dir.path().join("file1.txt"), "Content 1").unwrap();
     run_grit_command(&test_dir, &["commit", "--message", "First commit"]).unwrap();
@@ -45,7 +42,6 @@ fn test_log_command() {
     fs::write(test_dir.path().join("file2.txt"), "Content 2").unwrap();
     run_grit_command(&test_dir, &["commit", "--message", "Second commit"]).unwrap();
 
-    // Test log command
     let log_result = run_grit_command(&test_dir, &["log"]);
     assert!(log_result.is_ok(), "Log command failed: {:?}", log_result);
     let log_output = log_result.unwrap();
@@ -77,12 +73,10 @@ fn test_log_command() {
 fn test_log_command_single_commit() {
     let test_dir = setup_integration_test();
 
-    // Initialize and create one commit
     run_grit_command(&test_dir, &["init"]).unwrap();
     fs::write(test_dir.path().join("file.txt"), "Content").unwrap();
     run_grit_command(&test_dir, &["commit", "--message", "Single commit"]).unwrap();
 
-    // Test log command
     let log_result = run_grit_command(&test_dir, &["log"]);
     assert!(log_result.is_ok());
     let log_output = log_result.unwrap();

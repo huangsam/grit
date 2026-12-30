@@ -24,17 +24,9 @@
 //! ## Key Components
 //!
 //! - `add_files()`: Main function handling file staging
-//! - Pattern matching and glob expansion
-//! - Ignore pattern filtering
+//! - Glob pattern matching via `glob::Pattern`
+//! - Ignore pattern filtering via `.gritignore`
 //! - Index entry creation and updating
-//! - Progress reporting for large operations
-//! - Efficient handling of large file sets
-//! - Proper handling of file permissions and timestamps
-//! - Conflict detection and resolution
-//! - Integration with ignore patterns
-//! - Parallel processing for multiple files
-//! - Buffered I/O for large files
-//! - Incremental updates to avoid full index rewrites
 
 use crate::error::GritError;
 use crate::plumbing::ignores::{is_ignored, load_ignore_patterns};
@@ -89,27 +81,18 @@ use std::path::{Path, PathBuf};
 /// add_files(&["src/".to_string()], repo_root).unwrap();
 /// ```
 pub fn add_files(files: &[String], repo_root: &Path) -> Result<(), GritError> {
-    // Read the current index
     let mut index = read_index(repo_root)?;
-
-    // Load ignore patterns
     let ignore_patterns = load_ignore_patterns(repo_root);
-
-    // Collect all files to add
     let files_to_add = collect_files_to_add(files, repo_root)?;
-
-    // Filter out ignored files
     let files_to_add: HashSet<PathBuf> = files_to_add
         .into_iter()
         .filter(|path| !is_ignored(path, &ignore_patterns))
         .collect();
 
-    // Add each file to the index
     for file_path in files_to_add {
         add_file_to_index(&file_path, &mut index, repo_root)?;
     }
 
-    // Write the updated index
     write_index(&index, repo_root)?;
 
     Ok(())
@@ -128,7 +111,6 @@ fn collect_files_to_add(
     patterns: &[String],
     repo_root: &Path,
 ) -> Result<HashSet<PathBuf>, GritError> {
-    // First, collect all files in the repository
     let mut all_files = HashSet::new();
     collect_all_files(repo_root, &mut all_files, repo_root)?;
 
@@ -136,7 +118,6 @@ fn collect_files_to_add(
 
     for pattern in patterns {
         if pattern.contains('*') || pattern.contains('?') || pattern.contains('[') {
-            // Glob pattern
             let glob_pattern = glob::Pattern::new(pattern)
                 .map_err(|e| GritError::repo(format!("Invalid glob pattern: {}", e)))?;
 
@@ -146,7 +127,6 @@ fn collect_files_to_add(
                 }
             }
         } else {
-            // Specific file or directory
             let path = repo_root.join(pattern);
             if path.is_dir() {
                 collect_files_from_directory(&path, &mut files, repo_root)?;
@@ -242,25 +222,17 @@ fn add_file_to_index(
 ) -> Result<(), GritError> {
     let full_path = repo_root.join(file_path);
 
-    // Read file content
     let content = fs::read(&full_path)?;
-
-    // Store as blob object
     let hash = store_object(&content, ObjectType::Blob, repo_root)?;
 
-    // Parse hash from hex string to bytes
-    // The hash returned from `store_object` is hex-encoded; convert it to the
-    // 20-byte binary form expected by the index.
+    // Convert hex hash from `store_object` to the 20-byte binary form expected by the index.
     let hash_bytes = hex::decode(&hash)
         .map_err(|_| GritError::repo("Invalid hash returned from store_object"))?;
 
     let mut hash_array = [0u8; 20];
     hash_array.copy_from_slice(&hash_bytes);
 
-    // Create index entry
     let entry = create_index_entry(&full_path, &hash_array, repo_root)?;
-
-    // Add to index
     index.add_entry(entry);
 
     Ok(())
@@ -275,10 +247,7 @@ mod tests {
     fn setup_test_repo() -> TempDir {
         let temp_dir = TempDir::new().unwrap();
         let repo_root = temp_dir.path();
-
-        // Initialize repository
         crate::repository::initialize_repo(repo_root).unwrap();
-
         temp_dir
     }
 
@@ -287,14 +256,11 @@ mod tests {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
 
-        // Create a test file
         let file_path = repo_root.join("test.txt");
         fs::write(&file_path, b"test content").unwrap();
 
-        // Add the file
         add_files(&["test.txt".to_string()], repo_root).unwrap();
 
-        // Check that it was added to index
         let index = read_index(repo_root).unwrap();
         assert_eq!(index.entries.len(), 1);
         assert_eq!(index.entries[0].path, "test.txt");
@@ -305,15 +271,12 @@ mod tests {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
 
-        // Create directory structure
         fs::create_dir(repo_root.join("subdir")).unwrap();
         fs::write(repo_root.join("file1.txt"), b"content1").unwrap();
         fs::write(repo_root.join("subdir/file2.txt"), b"content2").unwrap();
 
-        // Add the directory
         add_files(&[".".to_string()], repo_root).unwrap();
 
-        // Check that files were added
         let index = read_index(repo_root).unwrap();
         assert_eq!(index.entries.len(), 2);
         let paths: std::collections::HashSet<_> =
@@ -327,15 +290,12 @@ mod tests {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
 
-        // Create test files
         fs::write(repo_root.join("file1.rs"), b"rust code").unwrap();
         fs::write(repo_root.join("file2.rs"), b"more rust").unwrap();
         fs::write(repo_root.join("file3.txt"), b"text file").unwrap();
 
-        // Add .rs files
         add_files(&["*.rs".to_string()], repo_root).unwrap();
 
-        // Check that only .rs files were added
         let index = read_index(repo_root).unwrap();
         assert_eq!(index.entries.len(), 2);
         let paths: std::collections::HashSet<_> =
@@ -350,21 +310,17 @@ mod tests {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
 
-        // Create .gritignore
         fs::write(repo_root.join(".gritignore"), "*.tmp\nbuild/\n").unwrap();
 
-        // Create test files
         fs::write(repo_root.join("file1.txt"), b"text content").unwrap();
         fs::write(repo_root.join("file2.tmp"), b"temp content").unwrap();
         fs::create_dir(repo_root.join("build")).unwrap();
         fs::write(repo_root.join("build/output.txt"), b"build content").unwrap();
 
-        // Add all files
         add_files(&[".".to_string()], repo_root).unwrap();
 
-        // Check that ignored files were not added
         let index = read_index(repo_root).unwrap();
-        assert_eq!(index.entries.len(), 1); // Only file1.txt should be added
+        assert_eq!(index.entries.len(), 1);
         assert_eq!(index.entries[0].path, "file1.txt");
     }
 
@@ -373,18 +329,14 @@ mod tests {
         let temp_dir = setup_test_repo();
         let repo_root = temp_dir.path();
 
-        // Create .gritignore
         fs::write(repo_root.join(".gritignore"), "*.tmp").unwrap();
 
-        // Create test files
         fs::write(repo_root.join("file1.txt"), b"text content").unwrap();
         fs::write(repo_root.join("file2.tmp"), b"temp content").unwrap();
         fs::write(repo_root.join("file3.tmp"), b"more temp").unwrap();
 
-        // Add all .tmp files (but they should be ignored)
         add_files(&["*.tmp".to_string()], repo_root).unwrap();
 
-        // Check that no files were added (all .tmp files ignored)
         let index = read_index(repo_root).unwrap();
         assert_eq!(index.entries.len(), 0);
     }

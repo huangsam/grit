@@ -54,7 +54,6 @@ fn run_git_command(dir: &std::path::Path, args: &[&str]) {
 }
 
 fn bench_grit_init(c: &mut Criterion) {
-    // Benchmark Grit repository initialization performance
     c.bench_function("grit_init", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -64,7 +63,6 @@ fn bench_grit_init(c: &mut Criterion) {
 }
 
 fn bench_git_init(c: &mut Criterion) {
-    // Benchmark Git repository initialization performance for comparison
     c.bench_function("git_init", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -74,7 +72,6 @@ fn bench_git_init(c: &mut Criterion) {
 }
 
 fn bench_grit_add(c: &mut Criterion) {
-    // Benchmark Grit file staging performance
     c.bench_function("grit_add", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -85,7 +82,6 @@ fn bench_grit_add(c: &mut Criterion) {
 }
 
 fn bench_git_add(c: &mut Criterion) {
-    // Benchmark Git file staging performance for comparison
     c.bench_function("git_add", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -96,7 +92,6 @@ fn bench_git_add(c: &mut Criterion) {
 }
 
 fn bench_grit_status(c: &mut Criterion) {
-    // Benchmark Grit status command performance
     c.bench_function("grit_status", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -108,7 +103,6 @@ fn bench_grit_status(c: &mut Criterion) {
 }
 
 fn bench_git_status(c: &mut Criterion) {
-    // Benchmark Git status command performance for comparison
     c.bench_function("git_status", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -120,7 +114,6 @@ fn bench_git_status(c: &mut Criterion) {
 }
 
 fn bench_grit_commit(c: &mut Criterion) {
-    // Benchmark Grit commit creation performance
     c.bench_function("grit_commit", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -132,7 +125,6 @@ fn bench_grit_commit(c: &mut Criterion) {
 }
 
 fn bench_git_commit(c: &mut Criterion) {
-    // Benchmark Git commit creation performance for comparison
     c.bench_function("git_commit", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -144,7 +136,6 @@ fn bench_git_commit(c: &mut Criterion) {
 }
 
 fn bench_grit_diff(c: &mut Criterion) {
-    // Benchmark Grit diff performance on unstaged modifications
     c.bench_function("grit_diff", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -162,7 +153,6 @@ fn bench_grit_diff(c: &mut Criterion) {
 }
 
 fn bench_git_diff(c: &mut Criterion) {
-    // Benchmark Git diff performance on unstaged modifications for comparison
     c.bench_function("git_diff", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -180,7 +170,6 @@ fn bench_git_diff(c: &mut Criterion) {
 }
 
 fn bench_grit_log(c: &mut Criterion) {
-    // Benchmark Grit commit log performance
     c.bench_function("grit_log", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -196,7 +185,6 @@ fn bench_grit_log(c: &mut Criterion) {
 }
 
 fn bench_git_log(c: &mut Criterion) {
-    // Benchmark Git commit log performance for comparison
     c.bench_function("git_log", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -212,7 +200,6 @@ fn bench_git_log(c: &mut Criterion) {
 }
 
 fn bench_grit_checkout(c: &mut Criterion) {
-    // Benchmark Grit branch checkout performance
     c.bench_function("grit_checkout", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());
@@ -225,7 +212,6 @@ fn bench_grit_checkout(c: &mut Criterion) {
 }
 
 fn bench_git_checkout(c: &mut Criterion) {
-    // Benchmark Git branch checkout performance for comparison
     c.bench_function("git_checkout", |b| {
         b.iter(|| {
             let dir = black_box(setup_repo());

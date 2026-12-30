@@ -8,19 +8,13 @@
 //!
 //! Checkout operations involve:
 //! - Reading tree or commit objects from the object database
-//! - Recursively creating or updating files and directories
-//! - Handling file permissions and executable bits
-//! - Managing conflicts and overwrites safely
+//! - Recursively creating or overwriting files and directories
+//! - Restoring executable vs regular file permissions
 //!
-//! ## Features
+//! ## Components
 //!
-//! - `restore_snapshot()`: Restores working directory from a tree hash
-//! - Tree traversal and file restoration functions
-//! - Permission handling for executable files
-//! - Conflict detection and resolution
-//! - Atomic operations where possible
-//! - Backup of uncommitted changes (future feature)
-//! - Validation of object hashes before restoration
+//! - `restore_snapshot()`: Restores the working directory from a commit or tree hash
+//! - `parse_tree_entries()`: Parses raw binary Git tree entries into [`TreeEntry`] values
 //!
 //! ## Usage
 //!
@@ -53,12 +47,10 @@ use std::path::Path;
 /// * `CorruptObject` - If the object data is malformed
 /// * `Io` - If file system operations fail
 pub fn restore_snapshot(hash: &str, repo_root: &Path) -> Result<(), GritError> {
-    // Read the object
     let object = read_object(hash, repo_root)?;
 
     let tree_hash = match object.obj_type {
         ObjectType::Commit => {
-            // Extract tree hash from commit
             let content = String::from_utf8_lossy(&object.content);
             extract_tree_hash_from_commit(&content)?
         }
@@ -68,7 +60,6 @@ pub fn restore_snapshot(hash: &str, repo_root: &Path) -> Result<(), GritError> {
         }
     };
 
-    // Restore the tree
     restore_tree(&tree_hash, repo_root, Path::new(""))
 }
 
@@ -178,21 +169,17 @@ pub fn parse_tree_entries(content: &[u8]) -> Result<Vec<TreeEntry>, GritError> {
     let mut entries = Vec::new();
     let mut pos = 0;
 
-    // Parse each tree entry from the binary format
+    // Parse tree entries in Git binary format: `mode space name NUL 20-byte-hash`.
     while pos < content.len() {
-        // Git tree format: entries separated by null bytes
-        // Find the null byte that separates "mode name" from the 20-byte hash
         let null_pos = content[pos..].iter().position(|&b| b == 0).ok_or_else(|| {
             GritError::CorruptObject(
                 "Invalid tree entry format - missing null separator".to_string(),
             )
         })?;
 
-        // Extract the "mode name" header (everything before null byte)
         let header = &content[pos..pos + null_pos];
-        pos += null_pos + 1; // Skip past the null byte
+        pos += null_pos + 1;
 
-        // Parse mode and name from header: "100644 hello.txt"
         let header_str = String::from_utf8_lossy(header);
         let space_pos = header_str.find(' ').ok_or_else(|| {
             GritError::CorruptObject(
@@ -203,7 +190,6 @@ pub fn parse_tree_entries(content: &[u8]) -> Result<Vec<TreeEntry>, GritError> {
         let mode = header_str[..space_pos].to_string();
         let name = header_str[space_pos + 1..].to_string();
 
-        // Read the 20-byte binary SHA-1 hash that follows
         if pos + 20 > content.len() {
             return Err(GritError::CorruptObject(
                 "Tree entry truncated - incomplete hash".to_string(),

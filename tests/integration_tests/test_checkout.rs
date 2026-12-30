@@ -5,10 +5,8 @@ use std::fs;
 fn test_checkout_workflow() {
     let test_dir = setup_integration_test();
 
-    // Initialize repository
     run_grit_command(&test_dir, &["init"]).unwrap();
 
-    // Create files and commit
     fs::write(test_dir.path().join("original.txt"), "Original content").unwrap();
     fs::create_dir(test_dir.path().join("subdir")).unwrap();
     fs::write(
@@ -23,15 +21,12 @@ fn test_checkout_workflow() {
     assert!(commit_result.is_ok());
     let commit_hash = commit_result.unwrap();
 
-    // Modify files
     fs::write(test_dir.path().join("original.txt"), "Modified content").unwrap();
     fs::remove_file(test_dir.path().join("subdir").join("nested.txt")).unwrap();
 
-    // Checkout the commit
     let checkout_result = run_grit_command(&test_dir, &["checkout", &commit_hash]);
     assert!(checkout_result.is_ok());
 
-    // Verify files were restored
     assert_eq!(
         fs::read_to_string(test_dir.path().join("original.txt")).unwrap(),
         "Original content"

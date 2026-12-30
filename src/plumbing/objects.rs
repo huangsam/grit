@@ -21,7 +21,6 @@
 //! - Hash calculation and compression utilities
 //! - Buffered I/O for efficient reading/writing
 //! - LRU caching integration for frequently accessed objects
-//! - Parallel processing support for bulk operations
 //!
 //! ## Usage
 //!
@@ -88,7 +87,7 @@ pub struct Object {
     pub obj_type: ObjectType,
 
     /// The raw content of the object. For blobs, this is file data.
-    /// For trees and commits, this is structured text data.
+    /// For trees, this is binary entry data; for commits, structured text data.
     pub content: Vec<u8>,
 }
 
@@ -203,7 +202,6 @@ pub fn store_object(
     obj_type: ObjectType,
     repo_root: &Path,
 ) -> Result<String, GritError> {
-    // Step 1: Header Construction
     let type_str = match obj_type {
         ObjectType::Blob => "blob",
         ObjectType::Tree => "tree",
@@ -212,14 +210,13 @@ pub fn store_object(
     let header = format!("{} {}\0", type_str, content.len());
     let header_bytes = header.as_bytes();
 
-    // Step 2: Hashing Input
     let mut hasher = Sha1::new();
     hasher.update(header_bytes);
     hasher.update(content);
     let hash_bytes = hasher.finalize();
     let hash_hex = hex::encode(hash_bytes);
 
-    // Step 3: Storage Path (skip compressing and writing if object already exists)
+    // Skip compressing and writing if object already exists
     let (prefix, suffix) = hash_hex.split_at(2);
     let object_dir = repo_root.join(".grit").join("objects").join(prefix);
     let object_path = object_dir.join(suffix);
@@ -227,7 +224,6 @@ pub fn store_object(
         return Ok(hash_hex);
     }
 
-    // Step 4: Compression & Write
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(header_bytes)?;
     encoder.write_all(content)?;
@@ -263,12 +259,10 @@ pub fn store_object(
 /// * `ObjectNotFound` - If no object with the given hash exists
 /// * `CorruptObject` - If the stored data is malformed or decompression fails
 pub fn read_object(hash: &str, repo_root: &Path) -> Result<Object, GritError> {
-    // Check cache first
     if let Some(cached_object) = cache::GLOBAL_CACHE.get(hash) {
         return Ok(cached_object);
     }
 
-    // Step 1: Retrieval
     let (prefix, suffix) = hash.split_at(2);
     let object_path = repo_root
         .join(".grit")
@@ -285,12 +279,10 @@ pub fn read_object(hash: &str, repo_root: &Path) -> Result<Object, GritError> {
     let mut compressed_data = Vec::new();
     buf_reader.read_to_end(&mut compressed_data)?;
 
-    // Step 2: Decompression
     let mut decoder = ZlibDecoder::new(&compressed_data[..]);
     let mut decompressed_data = Vec::new();
     decoder.read_to_end(&mut decompressed_data)?;
 
-    // Step 3: Header Parsing
     let null_pos = decompressed_data
         .iter()
         .position(|&b| b == 0)
@@ -299,7 +291,7 @@ pub fn read_object(hash: &str, repo_root: &Path) -> Result<Object, GritError> {
     let header = &decompressed_data[..null_pos];
     let content = &decompressed_data[null_pos + 1..];
 
-    // Parse header: "type size"
+    // Header format: "<type> <size>"
     let header_str = std::str::from_utf8(header)
         .map_err(|_| GritError::CorruptObject("Invalid UTF-8 in object header".to_string()))?;
 
@@ -320,13 +312,11 @@ pub fn read_object(hash: &str, repo_root: &Path) -> Result<Object, GritError> {
         }
     };
 
-    // Step 4: Output
     let object = Object {
         obj_type,
         content: content.to_vec(),
     };
 
-    // Cache the object for future use
     cache::GLOBAL_CACHE.put(hash.to_string(), object.clone());
 
     Ok(object)
@@ -508,10 +498,7 @@ mod tests {
 
     fn setup_test_repo() -> TempDir {
         let temp_dir = TempDir::new().unwrap();
-
-        // Initialize repository
         initialize_repo(temp_dir.path()).unwrap();
-
         temp_dir
     }
 
@@ -522,11 +509,9 @@ mod tests {
         let content = b"Hello, World!";
         let hash = store_object(content, ObjectType::Blob, test_dir.path()).unwrap();
 
-        // Verify hash is 40 characters
         assert_eq!(hash.len(), 40);
         assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
 
-        // Read back the object
         let object = read_object(&hash, test_dir.path()).unwrap();
         assert_eq!(object.obj_type, ObjectType::Blob);
         assert_eq!(object.content, content);
@@ -539,7 +524,6 @@ mod tests {
         let tree_content = b"100644 file.txt\x00\xaa\xbb\xcc\xdd\xee\xff\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc";
         let hash = store_object(tree_content, ObjectType::Tree, test_dir.path()).unwrap();
 
-        // Read back the object
         let object = read_object(&hash, test_dir.path()).unwrap();
         assert_eq!(object.obj_type, ObjectType::Tree);
         assert_eq!(object.content, tree_content);
@@ -553,7 +537,6 @@ mod tests {
             b"tree abc123\nauthor Test <test@example.com> 1234567890 +0000\n\nTest commit";
         let hash = store_object(commit_content, ObjectType::Commit, test_dir.path()).unwrap();
 
-        // Read back the object
         let object = read_object(&hash, test_dir.path()).unwrap();
         assert_eq!(object.obj_type, ObjectType::Commit);
         assert_eq!(object.content, commit_content);

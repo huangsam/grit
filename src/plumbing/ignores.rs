@@ -8,31 +8,16 @@
 //! Ignore patterns work similarly to `.gitignore` but use the `.gritignore` filename.
 //! The module supports:
 //! - Loading patterns from repository root `.gritignore`
-//! - Glob-style pattern matching with wildcards
-//! - Directory and file exclusion
-//! - Pattern precedence and ordering
+//! - Extension (`*.ext`), directory (`dir/`), and exact path matching
 //!
-//! ## Pattern Syntax
+//! ## Components
 //!
-//! Supported patterns include:
-//! - `*.ext`: Match files with specific extensions
-//! - `dir/`: Ignore directories and contents
-//! - `file.txt`: Exact filename matches
-//! - `!important.txt`: Negation patterns (future feature)
-//!
-//! ## Features
-//!
-//! - `load_ignore_patterns()`: Reads patterns from `.gritignore`
-//! - `is_ignored()`: Checks if a path matches ignore patterns
-//! - Pattern compilation and caching for performance
-//! - Pattern caching to avoid repeated file reads
-//! - Efficient glob matching algorithms
-//! - Minimal memory footprint for large pattern sets
+//! - `load_ignore_patterns()`: Reads non-empty, non-comment lines from `.gritignore`
+//! - `is_ignored()`: Checks if a path matches any loaded ignore pattern
 //!
 //! ## Usage
 //!
 //! Integrated into `add` and `status` commands to filter out ignored files.
-//! Patterns are loaded once and reused for multiple operations.
 
 use std::fs;
 use std::path::Path;
@@ -85,10 +70,7 @@ mod tests {
     fn setup_test_repo() -> TempDir {
         let temp_dir = TempDir::new().unwrap();
         let repo_root = temp_dir.path();
-
-        // Initialize repository
         crate::repository::initialize_repo(repo_root).unwrap();
-
         temp_dir
     }
 
