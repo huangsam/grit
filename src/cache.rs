@@ -62,49 +62,64 @@ pub struct ObjectCache {
 }
 
 impl ObjectCache {
-    /// Create a new object cache with the specified capacity
-    /// Capacity determines how many objects can be cached before eviction begins
-    pub fn new(capacity: usize) -> Self {
-        let cache = LruCache::new(NonZeroUsize::new(capacity).unwrap());
+    /// Create a new object cache with the specified non-zero capacity.
+    /// Capacity determines how many objects can be cached before eviction begins.
+    pub fn new(capacity: NonZeroUsize) -> Self {
+        let cache = LruCache::new(capacity);
         ObjectCache {
             cache: Mutex::new(cache),
         }
     }
 
-    /// Retrieve an object from cache by its hash
-    /// Returns None if object is not cached or has been evicted due to LRU policy
+    /// Retrieve an object from cache by its hash.
+    /// Returns `None` if the object is not cached, has been evicted, or the lock is poisoned.
     pub fn get(&self, hash: &str) -> Option<Object> {
-        self.cache.lock().unwrap().get(hash).cloned()
+        self.cache.lock().ok()?.get(hash).cloned()
     }
 
-    /// Store an object in the cache with LRU eviction
-    /// If cache is at capacity, least recently used object will be automatically evicted
+    /// Store an object in the cache with LRU eviction.
+    /// If the cache is at capacity, the least recently used object is evicted.
+    /// Silently skipped if the lock is poisoned.
     pub fn put(&self, hash: String, object: Object) {
-        self.cache.lock().unwrap().put(hash, object);
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.put(hash, object);
+        }
     }
 
-    /// Clear all cached objects (useful for testing or memory cleanup)
+    /// Clear all cached objects (useful for testing or memory cleanup).
+    /// Silently skipped if the lock is poisoned.
     #[cfg(test)]
     pub fn clear(&self) {
-        self.cache.lock().unwrap().clear();
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.clear();
+        }
     }
 
-    /// Get current number of cached objects (for monitoring/debugging)
+    /// Get current number of cached objects (for monitoring/debugging).
+    /// Returns `0` if the lock is poisoned.
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.cache.lock().unwrap().len()
+        self.cache.lock().map(|cache| cache.len()).unwrap_or(0)
     }
 
-    /// Check if cache is empty (useful for testing)
+    /// Check if cache is empty (useful for testing).
+    /// Returns `true` if the lock is poisoned.
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
-        self.cache.lock().unwrap().is_empty()
+        self.cache
+            .lock()
+            .map(|cache| cache.is_empty())
+            .unwrap_or(true)
     }
 
-    /// Get cache capacity (maximum number of objects that can be cached)
+    /// Get cache capacity (maximum number of objects that can be cached).
+    /// Returns `0` if the lock is poisoned.
     #[cfg(test)]
     pub fn cap(&self) -> usize {
-        self.cache.lock().unwrap().cap().get()
+        self.cache
+            .lock()
+            .map(|cache| cache.cap().get())
+            .unwrap_or(0)
     }
 }
 
@@ -135,34 +150,39 @@ pub struct HashCache {
 }
 
 impl HashCache {
-    /// Create a new hash cache with the specified capacity
-    /// Capacity determines how many hash-to-hash mappings can be cached before eviction
-    /// Used to cache expensive SHA-1 computations for object content
-    pub fn new(capacity: usize) -> Self {
-        let cache = LruCache::new(NonZeroUsize::new(capacity).unwrap());
+    /// Create a new hash cache with the specified non-zero capacity.
+    /// Capacity determines how many hash-to-hash mappings can be cached before eviction.
+    /// Used to cache expensive SHA-1 computations for object content.
+    pub fn new(capacity: NonZeroUsize) -> Self {
+        let cache = LruCache::new(capacity);
         HashCache {
             cache: Mutex::new(cache),
         }
     }
 
-    /// Retrieve a cached object hash using a content hash as key
-    /// Returns None if mapping is not cached or has been evicted due to LRU policy
-    /// This avoids recomputing SHA-1 for frequently accessed content
+    /// Retrieve a cached object hash using a content hash as key.
+    /// Returns `None` if the mapping is not cached, has been evicted, or the lock is poisoned.
+    /// This avoids recomputing SHA-1 for frequently accessed content.
     pub fn get(&self, content_hash: &str) -> Option<String> {
-        self.cache.lock().unwrap().get(content_hash).cloned()
+        self.cache.lock().ok()?.get(content_hash).cloned()
     }
 
-    /// Cache the mapping from content hash to computed object hash
-    /// Content hash is used as key, object hash as value
-    /// Enables fast lookup of object hashes for known content hashes
+    /// Cache the mapping from content hash to computed object hash.
+    /// Content hash is used as key, object hash as value.
+    /// Silently skipped if the lock is poisoned.
     pub fn put(&self, content_hash: String, object_hash: String) {
-        self.cache.lock().unwrap().put(content_hash, object_hash);
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.put(content_hash, object_hash);
+        }
     }
 
-    /// Clear all cached hash mappings (useful for testing or memory cleanup)
+    /// Clear all cached hash mappings (useful for testing or memory cleanup).
+    /// Silently skipped if the lock is poisoned.
     #[cfg(test)]
     pub fn clear(&self) {
-        self.cache.lock().unwrap().clear();
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.clear();
+        }
     }
 }
 
@@ -194,52 +214,66 @@ pub struct TreeCache {
 }
 
 impl TreeCache {
-    /// Create a new tree cache with the specified capacity
-    /// Capacity determines how many parsed tree structures can be cached before eviction
-    /// Tree parsing is expensive due to binary format decoding, so caching is valuable
-    pub fn new(capacity: usize) -> Self {
-        let cache = LruCache::new(NonZeroUsize::new(capacity).unwrap());
+    /// Create a new tree cache with the specified non-zero capacity.
+    /// Capacity determines how many parsed tree structures can be cached before eviction.
+    /// Tree parsing is expensive due to binary format decoding, so caching is valuable.
+    pub fn new(capacity: NonZeroUsize) -> Self {
+        let cache = LruCache::new(capacity);
         TreeCache {
             cache: Mutex::new(cache),
         }
     }
 
-    /// Retrieve cached parsed tree entries for a tree object hash
-    /// Returns None if tree hasn't been parsed and cached yet
-    /// Avoids repeated parsing of the same tree objects during checkout operations
+    /// Retrieve cached parsed tree entries for a tree object hash.
+    /// Returns `None` if the tree hasn't been cached yet or the lock is poisoned.
+    /// Avoids repeated parsing of the same tree objects during checkout operations.
     pub fn get(&self, tree_hash: &str) -> Option<Vec<TreeEntry>> {
-        self.cache.lock().unwrap().get(tree_hash).cloned()
+        self.cache.lock().ok()?.get(tree_hash).cloned()
     }
 
-    /// Cache parsed tree entries for a tree object hash
-    /// Tree hash serves as key, parsed entries as value
-    /// Enables fast access to tree structure without re-parsing binary format
+    /// Cache parsed tree entries for a tree object hash.
+    /// Tree hash serves as key, parsed entries as value.
+    /// Silently skipped if the lock is poisoned.
     pub fn put(&self, tree_hash: String, entries: Vec<TreeEntry>) {
-        self.cache.lock().unwrap().put(tree_hash, entries);
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.put(tree_hash, entries);
+        }
     }
 
-    /// Clear all cached tree entries (useful for testing or memory cleanup)
+    /// Clear all cached tree entries (useful for testing or memory cleanup).
+    /// Silently skipped if the lock is poisoned.
     #[cfg(test)]
     pub fn clear(&self) {
-        self.cache.lock().unwrap().clear();
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.clear();
+        }
     }
 
-    /// Get current number of cached tree structures (for monitoring)
+    /// Get current number of cached tree structures (for monitoring).
+    /// Returns `0` if the lock is poisoned.
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.cache.lock().unwrap().len()
+        self.cache.lock().map(|cache| cache.len()).unwrap_or(0)
     }
 
-    /// Check if tree cache is empty (useful for testing)
+    /// Check if tree cache is empty (useful for testing).
+    /// Returns `true` if the lock is poisoned.
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
-        self.cache.lock().unwrap().is_empty()
+        self.cache
+            .lock()
+            .map(|cache| cache.is_empty())
+            .unwrap_or(true)
     }
 
-    /// Get tree cache capacity (maximum number of tree structures that can be cached)
+    /// Get tree cache capacity (maximum number of tree structures that can be cached).
+    /// Returns `0` if the lock is poisoned.
     #[cfg(test)]
     pub fn cap(&self) -> usize {
-        self.cache.lock().unwrap().cap().get()
+        self.cache
+            .lock()
+            .map(|cache| cache.cap().get())
+            .unwrap_or(0)
     }
 }
 
@@ -282,6 +316,17 @@ pub struct CacheManager {
     pub tree_cache: TreeCache,
 }
 
+const fn non_zero(value: usize) -> NonZeroUsize {
+    match NonZeroUsize::new(value) {
+        Some(n) => n,
+        None => panic!("cache capacity must be non-zero"),
+    }
+}
+
+const DEFAULT_OBJECT_CAPACITY: NonZeroUsize = non_zero(1000);
+const DEFAULT_HASH_CAPACITY: NonZeroUsize = non_zero(5000);
+const DEFAULT_TREE_CAPACITY: NonZeroUsize = non_zero(2000);
+
 impl CacheManager {
     /// Create a new cache manager with default capacities optimized for performance
     /// Default capacities are tuned based on typical Git repository usage patterns:
@@ -290,22 +335,22 @@ impl CacheManager {
     /// - Trees: 2000 (tree parsing is costly, moderate caching)
     pub fn new() -> Self {
         CacheManager {
-            object_cache: ObjectCache::new(1000), // Cache 1000 objects
-            hash_cache: HashCache::new(5000),     // Cache 5000 hashes
-            tree_cache: TreeCache::new(2000),     // Cache 2000 tree structures
+            object_cache: ObjectCache::new(DEFAULT_OBJECT_CAPACITY),
+            hash_cache: HashCache::new(DEFAULT_HASH_CAPACITY),
+            tree_cache: TreeCache::new(DEFAULT_TREE_CAPACITY),
         }
     }
 
-    /// Create a cache manager with custom capacities for specific use cases
+    /// Create a cache manager with custom non-zero capacities for specific use cases
     /// Allows fine-tuning cache sizes based on repository characteristics:
     /// - Large repos: increase all capacities
     /// - Memory-constrained: decrease capacities
     /// - Hash-heavy workloads: increase hash_capacity
     #[cfg(test)]
     pub fn with_capacities(
-        object_capacity: usize,
-        hash_capacity: usize,
-        tree_capacity: usize,
+        object_capacity: NonZeroUsize,
+        hash_capacity: NonZeroUsize,
+        tree_capacity: NonZeroUsize,
     ) -> Self {
         CacheManager {
             object_cache: ObjectCache::new(object_capacity),
@@ -341,7 +386,7 @@ mod tests {
 
     #[test]
     fn object_cache_helpers() {
-        let cache = ObjectCache::new(10);
+        let cache = ObjectCache::new(non_zero(10));
         assert!(cache.is_empty());
         assert_eq!(cache.len(), 0);
         assert_eq!(cache.cap(), 10);
@@ -361,7 +406,7 @@ mod tests {
 
     #[test]
     fn hash_cache_helpers() {
-        let cache = HashCache::new(10);
+        let cache = HashCache::new(non_zero(10));
         assert!(cache.get("key").is_none());
         cache.put("key".into(), "val".into());
         assert_eq!(cache.get("key").as_deref(), Some("val"));
@@ -371,7 +416,7 @@ mod tests {
 
     #[test]
     fn tree_cache_helpers() {
-        let cache = TreeCache::new(5);
+        let cache = TreeCache::new(non_zero(5));
         assert!(cache.is_empty());
         assert_eq!(cache.cap(), 5);
         let entry = TreeEntry {
@@ -388,7 +433,7 @@ mod tests {
 
     #[test]
     fn cache_manager_helpers() {
-        let mgr = CacheManager::with_capacities(2, 3, 4);
+        let mgr = CacheManager::with_capacities(non_zero(2), non_zero(3), non_zero(4));
         assert_eq!(mgr.object_cache.cap(), 2);
         assert_eq!(mgr.hash_cache.get("x"), None);
 
@@ -405,5 +450,46 @@ mod tests {
         assert!(mgr.object_cache.is_empty());
         assert!(mgr.hash_cache.get("h").is_none());
         assert!(mgr.tree_cache.is_empty());
+    }
+
+    fn poison_mutex<T>(mutex: &Mutex<T>) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = mutex.lock().unwrap();
+            panic!("intentional poison");
+        }));
+        assert!(mutex.is_poisoned());
+    }
+
+    #[test]
+    fn poisoned_caches_skip_safely() {
+        let obj_cache = ObjectCache::new(non_zero(2));
+        poison_mutex(&obj_cache.cache);
+        obj_cache.put(
+            "k".into(),
+            Object {
+                obj_type: ObjectType::Blob,
+                content: b"hi".to_vec(),
+            },
+        );
+        assert!(obj_cache.get("k").is_none());
+        assert_eq!(obj_cache.len(), 0);
+        assert!(obj_cache.is_empty());
+        assert_eq!(obj_cache.cap(), 0);
+        obj_cache.clear();
+
+        let hash_cache = HashCache::new(non_zero(2));
+        poison_mutex(&hash_cache.cache);
+        hash_cache.put("k".into(), "v".into());
+        assert!(hash_cache.get("k").is_none());
+        hash_cache.clear();
+
+        let tree_cache = TreeCache::new(non_zero(2));
+        poison_mutex(&tree_cache.cache);
+        tree_cache.put("t".into(), vec![]);
+        assert!(tree_cache.get("t").is_none());
+        assert_eq!(tree_cache.len(), 0);
+        assert!(tree_cache.is_empty());
+        assert_eq!(tree_cache.cap(), 0);
+        tree_cache.clear();
     }
 }
