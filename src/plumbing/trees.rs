@@ -150,11 +150,15 @@ fn build_tree_recursive(
             let subtree_hash = hex::decode(&subtree_hash_hex)
                 .map_err(|_| GritError::CorruptObject("Invalid hash".to_string()))?;
 
+            let subtree_hash: [u8; 20] = subtree_hash
+                .try_into()
+                .map_err(|_| GritError::CorruptObject("Invalid hash length".to_string()))?;
+
             // Add this subdirectory as a tree entry (mode 40000 = directory)
             tree_entries.push(TreeEntry {
                 mode: "40000".to_string(),
                 name: dir_name.to_string(),
-                hash: subtree_hash.try_into().unwrap(),
+                hash: subtree_hash,
             });
 
             // Skip all entries we just processed
