@@ -203,25 +203,6 @@ pub fn store_object(
     obj_type: ObjectType,
     repo_root: &Path,
 ) -> Result<String, GritError> {
-    // Compute a content-based cache key (including object type) to detect previously
-    // stored objects and avoid collisions between blobs, trees, and commits
-    let obj_type_u8 = obj_type.clone() as u8;
-    let content_hash = format!("{}_{}", obj_type_u8, hex::encode(Sha1::digest(content)));
-
-    if let Some(cached_hash) = cache::GLOBAL_CACHE.hash_cache.get(&content_hash) {
-        // Verify the object still exists on disk
-        let (prefix, suffix) = cached_hash.split_at(2);
-        let object_path = repo_root
-            .join(".grit")
-            .join("objects")
-            .join(prefix)
-            .join(suffix);
-        if object_path.exists() {
-            return Ok(cached_hash);
-        }
-        // Object was evicted from disk, fall through to recompute
-    }
-
     // Step 1: Header Construction
     let type_str = match obj_type {
         ObjectType::Blob => "blob",
@@ -238,23 +219,21 @@ pub fn store_object(
     let hash_bytes = hasher.finalize();
     let hash_hex = hex::encode(hash_bytes);
 
-    // Cache the computed hash
-    cache::GLOBAL_CACHE
-        .hash_cache
-        .put(content_hash, hash_hex.clone());
+    // Step 3: Storage Path (skip compressing and writing if object already exists)
+    let (prefix, suffix) = hash_hex.split_at(2);
+    let object_dir = repo_root.join(".grit").join("objects").join(prefix);
+    let object_path = object_dir.join(suffix);
+    if object_path.exists() {
+        return Ok(hash_hex);
+    }
 
-    // Step 3: Compression
+    // Step 4: Compression & Write
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(header_bytes)?;
     encoder.write_all(content)?;
     let compressed_data = encoder.finish()?;
 
-    // Step 4: Storage Path
-    let (prefix, suffix) = hash_hex.split_at(2);
-    let object_dir = repo_root.join(".grit").join("objects").join(prefix);
     fs::create_dir_all(&object_dir)?;
-
-    let object_path = object_dir.join(suffix);
     let file = fs::File::create(object_path)?;
     let mut buf_writer = BufWriter::new(file);
     buf_writer.write_all(&compressed_data)?;
@@ -285,7 +264,7 @@ pub fn store_object(
 /// * `CorruptObject` - If the stored data is malformed or decompression fails
 pub fn read_object(hash: &str, repo_root: &Path) -> Result<Object, GritError> {
     // Check cache first
-    if let Some(cached_object) = cache::GLOBAL_CACHE.object_cache.get(hash) {
+    if let Some(cached_object) = cache::GLOBAL_CACHE.get(hash) {
         return Ok(cached_object);
     }
 
@@ -348,9 +327,7 @@ pub fn read_object(hash: &str, repo_root: &Path) -> Result<Object, GritError> {
     };
 
     // Cache the object for future use
-    cache::GLOBAL_CACHE
-        .object_cache
-        .put(hash.to_string(), object.clone());
+    cache::GLOBAL_CACHE.put(hash.to_string(), object.clone());
 
     Ok(object)
 }
@@ -774,7 +751,7 @@ mod tests {
         std::fs::write(&object_path, corrupted_content).unwrap();
 
         // Clear cache to ensure we read from disk
-        cache::GLOBAL_CACHE.object_cache.clear();
+        cache::GLOBAL_CACHE.clear();
 
         // Attempt to read should fail gracefully
         let result = read_object(&hash, test_dir.path());

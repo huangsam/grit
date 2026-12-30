@@ -27,11 +27,9 @@
 //! Used by porcelain commands like `reset` and `checkout` to update the working directory.
 //! Can also be used directly for low-level operations.
 
-use crate::cache;
 use crate::error::GritError;
 use crate::plumbing::objects::{ObjectType, read_object};
 use hex;
-use sha1::{Digest, Sha1};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -177,14 +175,6 @@ pub struct TreeEntry {
 ///
 /// Example format: "100644 hello.txt\x00[20 bytes of hash]"
 pub fn parse_tree_entries(content: &[u8]) -> Result<Vec<TreeEntry>, GritError> {
-    // Compute content hash for caching - tree parsing is expensive
-    let content_hash = hex::encode(Sha1::digest(content));
-
-    // Check cache first - avoid re-parsing identical tree content
-    if let Some(cached_entries) = cache::GLOBAL_CACHE.tree_cache.get(&content_hash) {
-        return Ok(cached_entries);
-    }
-
     let mut entries = Vec::new();
     let mut pos = 0;
 
@@ -226,11 +216,6 @@ pub fn parse_tree_entries(content: &[u8]) -> Result<Vec<TreeEntry>, GritError> {
 
         entries.push(TreeEntry { mode, name, hash });
     }
-
-    // Cache the parsed entries for future lookups
-    cache::GLOBAL_CACHE
-        .tree_cache
-        .put(content_hash, entries.clone());
 
     Ok(entries)
 }
